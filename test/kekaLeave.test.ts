@@ -104,6 +104,32 @@ describe("CachedLeaveLookup", () => {
   });
 });
 
+describe("Keka failing never slows things down", () => {
+  it("after a failed read, Keka is not asked again until the cool-down has passed", async () => {
+    let now = 0;
+    const getLeaveRequests = vi.fn(async () => {
+      throw new Error("Keka unreachable");
+    });
+    const lookup = new CachedLeaveLookup(
+      { getActiveEmployees: async () => employees as never, getLeaveRequests },
+      10 * 60_000,
+      () => now,
+      5 * 60_000,
+    );
+
+    await expect(lookup.getLeavePeople("2026-11-13")).rejects.toThrow("Keka unreachable");
+    now = 15_000; // next 15-second poll
+    await expect(lookup.getLeavePeople("2026-11-13")).rejects.toThrow("Keka unreachable");
+    now = 60_000;
+    await expect(lookup.getLeavePeople("2026-11-13")).rejects.toThrow("Keka unreachable");
+    expect(getLeaveRequests).toHaveBeenCalledTimes(1);
+
+    now = 6 * 60_000; // cool-down over: one more try
+    await expect(lookup.getLeavePeople("2026-11-13")).rejects.toThrow("Keka unreachable");
+    expect(getLeaveRequests).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("Team Activity leave message", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });

@@ -145,10 +145,16 @@ export interface LeaveLookup {
 export class CachedLeaveLookup implements LeaveLookup {
   private cache: { date: string; at: number; people: LeavePerson[] } | null = null;
 
+  // After a failed read Keka is not asked again for a while, so an
+  // unreachable Keka can never slow down every Team Activity check.
+  private failedAt: number | null = null;
+  private lastError: unknown = null;
+
   constructor(
     private readonly client: KekaLeaveReader,
     private readonly ttlMs = 10 * 60_000,
     private readonly now: () => number = () => Date.now(),
+    private readonly failureCooldownMs = 5 * 60_000,
   ) {}
 
   async getLeavePeople(date: string): Promise<LeavePerson[]> {
@@ -156,6 +162,18 @@ export class CachedLeaveLookup implements LeaveLookup {
 
     if (cached && cached.date === date && this.now() - cached.at < this.ttlMs) {
       return cached.people;
+    }
+
+    // Keka failed recently and there is no answer for today: do not wait
+    // for it again yet.
+    if (
+      this.failedAt !== null &&
+      this.now() - this.failedAt < this.failureCooldownMs &&
+      !(cached && cached.date === date)
+    ) {
+      throw this.lastError instanceof Error
+        ? this.lastError
+        : new Error("Keka could not be read recently");
     }
 
     try {
@@ -167,9 +185,13 @@ export class CachedLeaveLookup implements LeaveLookup {
       const people = leaveAnnouncementsOn(date, requests, employees);
 
       this.cache = { date, at: this.now(), people };
+      this.failedAt = null;
 
       return people;
     } catch (error) {
+      this.failedAt = this.now();
+      this.lastError = error;
+
       if (cached && cached.date === date) {
         // Keep the last good answer; retry after the TTL.
         this.cache = { ...cached, at: this.now() };
@@ -193,5 +215,5 @@ export function createCachedLeaveLookupFromEnv(
     "KEKA_API_KEY",
   ].every((name) => (env[name] ?? "").trim() !== "");
 
-  return configured ? new CachedLeaveLookup(new KekaClient({ env })) : null;
+  return configured ? new CachedLeaveLookup(new KekaClient({ env, timeoutMs: 10_000 })) : null;
 }

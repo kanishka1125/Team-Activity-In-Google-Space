@@ -456,7 +456,7 @@ export class TeamActivityWatcherService {
         state.records.some(
           (record) =>
             record.type === "leave" &&
-            record.employee.trim().toLowerCase() ===
+            String(record.employee ?? "").trim().toLowerCase() ===
               String(activity.name ?? "").trim().toLowerCase(),
         )
       ) {
