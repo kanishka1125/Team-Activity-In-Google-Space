@@ -183,6 +183,8 @@ export const EXCLUDED_EMAIL_FINGERPRINTS: readonly string[] = [
   // time being.
   "37bc509ccdcbe0287f31eb0472d3f043eeee7cc8865d46fbc81c2b434ea004f3",
   "a87ba904745ce61819ffb5f22bd07b34759d7049764deaa3b020665d6cee918a",
+  // Added 7 Dec 2026: left the company.
+  "3ac2df8a9240bdbe64d80339252edd4f68fe43a58c9dfbd5afa2694a4e365b49",
 ];
 
 // The fingerprint of an email address (case and surrounding spaces ignored).

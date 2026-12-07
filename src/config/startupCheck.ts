@@ -78,10 +78,6 @@ export function checkStartupConfig(
     );
   }
 
-  if (goodMorning.enabled) {
-    need(missing, "GOOD_MORNING_IMAGE_URL", "the Good Morning message image");
-  }
-
   if (!readLlmConfig(env).configured) {
     warnings.push(
       "AI is not configured (LLM_BASE_URL / LLM_API_KEY are empty): Good Morning will use built-in quotes.",

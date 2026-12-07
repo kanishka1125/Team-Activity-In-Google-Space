@@ -70,7 +70,6 @@ async function startBackend(extraEnv: Record<string, string>) {
       PORT: String(port),
       TIME_TRACKER_API_URL: `${base}/tt`,
       GOOGLE_CHAT_TEAM_ACTIVITY_WEBHOOK_URL: `${base}/chat`,
-      GOOD_MORNING_IMAGE_URL: `${base}/img.png`,
       TEAM_ACTIVITY_STATE_DIR: path.join(workDir, "state"),
       STATE_DIR: workDir,
       // Make sure nothing from the developer's own shell leaks in.

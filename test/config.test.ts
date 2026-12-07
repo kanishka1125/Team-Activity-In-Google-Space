@@ -40,7 +40,6 @@ afterEach(() => {
 const fullEnv = (extra: Record<string, string> = {}): NodeJS.ProcessEnv => ({
   TIME_TRACKER_API_URL: "https://tt",
   GOOGLE_CHAT_TEAM_ACTIVITY_WEBHOOK_URL: "https://chat",
-  GOOD_MORNING_IMAGE_URL: "https://img",
   LLM_BASE_URL: "https://llm",
   LLM_API_KEY: "key",
   STATE_DIR: dir,
@@ -170,28 +169,25 @@ describe("4. startup configuration check", () => {
 
   it("names exactly which settings are missing", () => {
     const env = fullEnv();
-    for (const k of ["TIME_TRACKER_API_URL", "GOOGLE_CHAT_TEAM_ACTIVITY_WEBHOOK_URL", "GOOD_MORNING_IMAGE_URL"]) delete env[k];
+    for (const k of ["TIME_TRACKER_API_URL", "GOOGLE_CHAT_TEAM_ACTIVITY_WEBHOOK_URL"]) delete env[k];
     const r = checkStartupConfig(env);
     expect(r.blocking.map((m) => m.name)).toEqual(["TIME_TRACKER_API_URL"]);
-    expect(r.missing.map((m) => m.name)).toEqual([
-      "GOOGLE_CHAT_TEAM_ACTIVITY_WEBHOOK_URL",
-      "GOOD_MORNING_IMAGE_URL",
-    ]);
+    expect(r.missing.map((m) => m.name)).toEqual(["GOOGLE_CHAT_TEAM_ACTIVITY_WEBHOOK_URL"]);
     const report = formatStartupReport(r).join("\n");
     expect(report).toContain("TIME_TRACKER_API_URL is missing — required to start the backend");
-    expect(report).toContain("GOOD_MORNING_IMAGE_URL is missing — the Good Morning message image will not work.");
   });
 
   it("empty / whitespace values count as missing", () => {
-    const r = checkStartupConfig(fullEnv({ GOOGLE_CHAT_TEAM_ACTIVITY_WEBHOOK_URL: "", GOOD_MORNING_IMAGE_URL: "   " }));
-    expect(r.missing.map((m) => m.name)).toEqual(["GOOGLE_CHAT_TEAM_ACTIVITY_WEBHOOK_URL", "GOOD_MORNING_IMAGE_URL"]);
+    const r = checkStartupConfig(fullEnv({ GOOGLE_CHAT_TEAM_ACTIVITY_WEBHOOK_URL: "   " }));
+    expect(r.missing.map((m) => m.name)).toEqual(["GOOGLE_CHAT_TEAM_ACTIVITY_WEBHOOK_URL"]);
   });
 
-  it("Good Morning disabled → image not required; both disabled → webhook not required", () => {
-    const env = fullEnv({ GOOD_MORNING_ENABLED: "false" });
-    delete env.GOOD_MORNING_IMAGE_URL;
+  it("Good Morning needs no picture setting; both disabled → webhook not required", () => {
+    const env = fullEnv();
+    expect(env.GOOD_MORNING_IMAGE_URL).toBeUndefined();
     expect(checkStartupConfig(env).missing).toEqual([]);
 
+    env.GOOD_MORNING_ENABLED = "false";
     delete env.GOOGLE_CHAT_TEAM_ACTIVITY_WEBHOOK_URL;
     env.TEAM_ACTIVITY_WATCHER_ENABLED = "false";
     expect(checkStartupConfig(env).missing).toEqual([]);

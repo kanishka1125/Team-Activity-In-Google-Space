@@ -130,7 +130,6 @@ describe("real backend: .env wins, /health shows build, restart-now.txt restarts
         `PORT=${port}`,
         `TIME_TRACKER_API_URL=${base}/tt`,
         `GOOGLE_CHAT_TEAM_ACTIVITY_WEBHOOK_URL=${base}/chat`,
-        `GOOD_MORNING_IMAGE_URL=${base}/NEW-image.png`,
         `STATE_DIR=${path.join(workDir, "state")}`,
         "TEAM_ACTIVITY_POLL_INTERVAL_MS=5000",
         "GOOD_MORNING_ENABLED=false",
@@ -159,21 +158,21 @@ describe("real backend: .env wins, /health shows build, restart-now.txt restarts
     throw new Error(`backend did not start\n${logs}`);
   }
 
-  it("a leftover machine setting does NOT beat .env (the old-image problem)", async () => {
-    const { health } = await start({ GOOD_MORNING_IMAGE_URL: "http://old.example/OLD-image.png" });
+  it("a leftover machine setting does NOT beat .env", async () => {
+    await start({ GOOGLE_CHAT_TEAM_ACTIVITY_WEBHOOK_URL: "http://old.example/OLD-hook" });
 
-    expect(health.goodMorningImageUrl).toBe(`${base}/NEW-image.png`);
-    expect(logs).toContain("replaced by the values in .env: GOOD_MORNING_IMAGE_URL");
-    expect(logs).not.toContain("OLD-image"); // names only, never values
+    expect(logs).toContain("replaced by the values in .env: GOOGLE_CHAT_TEAM_ACTIVITY_WEBHOOK_URL");
+    expect(logs).not.toContain("OLD-hook"); // names only, never values
   }, 60_000);
 
-  it("/health reports the build, when it started and the image in use", async () => {
+  it("/health reports the build and when it started (no picture fields)", async () => {
     const { health } = await start();
 
     expect(health.status).toBe("ok");
     expect(typeof health.build).toBe("string");
     expect(Number.isNaN(Date.parse(String(health.startedAt)))).toBe(false);
-    expect(health.goodMorningImageUrl).toBe(`${base}/NEW-image.png`);
+    expect(health).not.toHaveProperty("goodMorningImageUrl");
+    expect(health).not.toHaveProperty("goodMorningImages");
     expect(logs).toContain("Build ");
   }, 60_000);
 

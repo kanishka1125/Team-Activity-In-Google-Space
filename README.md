@@ -3,7 +3,7 @@
 A small Node.js + TypeScript service that watches a **Time Tracker** and posts to a **Google Chat Space**:
 
 - **Team Activity**: who logged in, who switched project, who is on leave.
-- **Good Morning**: a weekday message with a daily quote and image.
+- **Good Morning**: a weekday text message with a daily quote (no picture).
 
 No database and no web pages. State is kept in small JSON files, so the service survives restarts without sending anything twice.
 
@@ -13,7 +13,7 @@ Time Tracker ──(every 15 s)──▶ Team Activity watcher ──▶ Google 
                                  ▼
                            state files (STATE_DIR)
                                  ▲
-Good Morning (weekdays 9:30–10:00 IST) ── quote (AI or built-in) + image ──▶ Google Chat Space
+Good Morning (weekdays 9:30–10:00 IST) ── quote (AI or built-in) ─────────▶ Google Chat Space
 ```
 
 ## Example messages
@@ -69,7 +69,6 @@ Copy `.env.example` to `.env`. Never commit `.env`.
 |---|---|---|---|
 | `TIME_TRACKER_API_URL` | yes | – | Time Tracker web app that returns all rows as JSON |
 | `GOOGLE_CHAT_TEAM_ACTIVITY_WEBHOOK_URL` | yes | – | Incoming webhook of the Chat Space |
-| `GOOD_MORNING_IMAGE_URL` | yes* | – | Public https image for Good Morning (*only if Good Morning is on) |
 | `PORT` | no | `4000` | Health check port |
 | `STATE_DIR` | no | start folder | Where all state files are kept |
 | `TEAM_ACTIVITY_STATE_DIR` | no | `<STATE_DIR>/team-activity-state` | Overrides the Team Activity folder only |
@@ -171,31 +170,6 @@ dist/integrations/googleChat/googleChat.service.js   (adds one method)
 dist/server.js                                        (registers the schedule)
 ```
 
-## Good Morning pictures (rotation)
-
-Instead of one fixed picture you can keep a **list of pictures** and let the service use the next one each weekday, with no daily change or restart.
-
-Put a text file named **`good-morning-images.txt`** in the state folder (`STATE_DIR`, the same folder where `restart-now.txt` goes), one public **https** link per line, in the order you want them used. A ready template is in `deploy-bundle/_upload-to-state-folder-pictures/`. Blank lines and lines starting with `#` are ignored.
-
-How it works:
-
-- Each weekday Good Morning uses the **next picture that has not been used yet** (file order).
-- A picture is marked **sent only after Google Chat really accepted the message**. If delivery fails, nothing is used up and the retry uses the same picture. The picture is also fixed for the whole day, so retries and restarts never change it.
-- When **every picture has been used**, the "sent" ones become the list again and the round starts over, for ever.
-- Edit the list any time (upload the file again): new links join the current round, removed links disappear from "sent" too.
-- **No list file** (or no valid link in it): the old single picture, `GOOD_MORNING_IMAGE_URL`, is used exactly as before. Nothing changes until you add the file.
-- Weekends use nothing up (the message is only sent on weekdays).
-
-You can see where it stands without opening any code:
-
-| File in the state folder | Content |
-|---|---|
-| `good-morning-images.txt` | Your list (you upload / edit this) |
-| `good-morning-images-status.txt` | Readable: today's picture, what was sent this round, what is still to send |
-| `.good-morning-images-state.json` | The service's own memory (do not edit) |
-
-`GET /health` shows `goodMorningImages` (source, how many in the list, sent this round, still to go, and the next picture). The start-up log also says whether the list is in use.
-
 ## State files
 
 Written to `STATE_DIR`. Keep this folder when redeploying so already-sent messages are never sent again.
@@ -207,7 +181,6 @@ Written to `STATE_DIR`. Keep this folder when redeploying so already-sent messag
 | `team-activity-state/skipped-entries.csv` | Readable list of what is waiting or was not posted |
 | `.good-morning-state.json` | Last date Good Morning was sent |
 | `.good-morning-quote-state.json` | Daily quotes, so they never repeat |
-| `good-morning-images.txt` / `good-morning-images-status.txt` / `.good-morning-images-state.json` | Good Morning picture rotation (list, readable status, memory) |
 | `.missing-timesheet-state.json` | Which Missing Timesheet time slots were handled each day (sent, or nothing to send) |
 
 Files are written safely (temp file, then rename). An unreadable file is set aside as `…corrupt-<time>` instead of being overwritten. Team Activity files start fresh after midnight IST.
@@ -223,13 +196,12 @@ src/
     teamActivityWatcher.service.ts     polling, dedupe, PENDING → SENT, retries
     teamActivityState.store.ts         state + CSV files, safe writes
     goodMorningWatcher.service.ts      weekday schedule and retry
-    goodMorningImages.service.ts       picture rotation (list, sent, new round)
     missingTimesheet.service.ts        who has not logged today (Time Tracker only) + message
     missingTimesheetWatcher.service.ts weekday 12:00 / 15:00 IST schedule, one run per slot per day
     quote.service.ts, quoteLlm.ts      daily quote (AI or built-in)
     logThrottle.ts                     limits repeated error logs
   integrations/
-    googleChat/                        webhook sender (text and card + image)
+    googleChat/                        webhook sender (plain text)
     keka/                              Keka client (employees and leave requests)
     timeTracker/                       Time Tracker client
 test/                                  automated tests

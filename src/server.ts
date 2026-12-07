@@ -15,7 +15,6 @@ import { readGoodMorningConfig } from "./config/runtimeConfig.js";
 import { BUILD_ID, STARTED_AT } from "./config/build.js";
 import { RestartFlagWatcher } from "./services/restartFlag.service.js";
 import { createMissingTimesheetWatcherFromEnv } from "./services/missingTimesheetWatcher.service.js";
-import { goodMorningImages } from "./services/goodMorningImages.service.js";
 
 // Standalone Google Space service: Team Activity + Good Morning.
 // Only a health check is served over HTTP (no AIOS / PMS routes).
@@ -26,14 +25,10 @@ app.get("/health", (_req, res) => {
     status: "ok",
     service: "intigate-google-space-team-activity",
     timestamp: new Date().toISOString(),
-    // Which version is running, since when, and which Good Morning image
-    // it will send (a public link) — visible without server access.
+    // Which version is running and since when — visible without
+    // server access.
     build: BUILD_ID,
     startedAt: STARTED_AT,
-    goodMorningImageUrl: process.env.GOOD_MORNING_IMAGE_URL ?? null,
-    // Picture rotation: where the picture comes from, how many are left
-    // this round, and which one is next.
-    goodMorningImages: goodMorningImages.peek(),
     // Extra detail only; "status" stays "ok" while the service runs, so a
     // temporary Time Tracker / Google Chat outage is not reported as down.
     teamActivity: teamActivityWatcher.getStatus(),
@@ -75,17 +70,7 @@ const server = app.listen(port, (error?: Error) => {
     `Google Space Team Activity service running on http://localhost:${port}`,
   );
   console.log(
-    `Build ${BUILD_ID}, started ${STARTED_AT}. Good Morning image: ${process.env.GOOD_MORNING_IMAGE_URL ?? "(not set)"}`,
-  );
-
-  const pictures = goodMorningImages.peek();
-
-  console.log(
-    pictures.source === "list"
-      ? `Good Morning pictures: rotation list in use, ${pictures.listed} in the list, ${pictures.sentThisRound} already sent this round, ${pictures.remainingThisRound} to go.`
-      : pictures.source === "fallback"
-        ? "Good Morning pictures: no list file, using the single GOOD_MORNING_IMAGE_URL."
-        : "Good Morning pictures: no list file and no GOOD_MORNING_IMAGE_URL set.",
+    `Build ${BUILD_ID}, started ${STARTED_AT}.`,
   );
 
   // Team Activity → Google Chat

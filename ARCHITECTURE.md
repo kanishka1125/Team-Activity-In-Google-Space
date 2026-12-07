@@ -4,7 +4,7 @@ One small Node.js service that watches Intigate's Time Tracker and posts
 to a Google Chat Space:
 
 1. **Team Activity** — who logged in, who switched project, who is on leave.
-2. **Good Morning** — one message with a quote and an image, every weekday morning.
+2. **Good Morning** — one text message with a quote, every weekday morning (no picture).
 
 No database, no web pages. State is kept in small JSON files.
 
@@ -31,8 +31,8 @@ No database, no web pages. State is kept in small JSON files.
                       │   └─────────▲──────────┘          └──────▲───────┘  │
                       │             │ read / write               │          │
                       │   ┌─────────┴──────────┐                 │          │
-                      │   │ Good Morning       │── POST card ────┘          │
-                      │   │ (weekdays 9:30–10) │    (text + image)          │
+                      │   │ Good Morning       │── POST text ────┘          │
+                      │   │ (weekdays 9:30–10) │    (greeting + quote)      │
  AI (OpenAI-compatible│   └─────────┬──────────┘   every 30 s ◀── timer     │
  API, optional) ◀──────────── quote │                                        │
                       │                                                     │
@@ -46,7 +46,6 @@ No database, no web pages. State is kept in small JSON files.
 |---|---|---|
 | Employee rows (name, email, project, start time, date, leave) | Time Tracker Apps Script web app | `TIME_TRACKER_API_URL` |
 | Where messages go | Google Chat Space incoming webhook | `GOOGLE_CHAT_TEAM_ACTIVITY_WEBHOOK_URL` |
-| Good Morning picture | Public image URL | `GOOD_MORNING_IMAGE_URL` |
 | Good Morning quote | Your AI provider, else a built-in list of 50 | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` |
 | Memory of what was already sent | JSON files on disk | `STATE_DIR` |
 
@@ -57,7 +56,7 @@ No database, no web pages. State is kept in small JSON files.
 1. **Load `.env`** from the folder the service is started in.
 2. **Check settings** (`src/config/verifyStartupConfig.ts` → `startupCheck.ts`).
    - `TIME_TRACKER_API_URL` missing → prints a clear message and **stops**.
-   - Webhook / image missing → prints what will not work, **keeps running**.
+   - Webhook missing → prints what will not work, **keeps running**.
    - AI not set → note only (built-in quotes are used).
    - State folder not writable → clear error.
 3. **Start the HTTP health check** on `PORT` (default 4000): `GET /health`.
@@ -175,7 +174,7 @@ weekday? (Mon–Fri, India time)      no → wait
 between 9:30 and 10:00?             no → wait (after 10:00: logs "NOT sent" if all tries failed)
 already sent today? (state file)    yes → done for the day
 get today's quote                   (same quote for every retry today)
-POST card: "Good Morning Team☀️\n\n<quote>" + image
+POST text: "Good Morning Team☀️\n\n<quote>"
   success → save today's date → no more today
   failure → retry every 60 s until 10:00
 ```
@@ -234,7 +233,7 @@ google-space-team-activity/
 │   │   ├── quoteLlm.ts                    AI call for the quote
 │   │   └── logThrottle.ts                 limits repeated error lines
 │   └── integrations/
-│       ├── googleChat/googleChat.service.ts   webhook POSTs (text / card+image)
+│       ├── googleChat/googleChat.service.ts   webhook POSTs (plain text)
 │       └── timeTracker/                       Time Tracker client (30 s limit), types
 ├── test/                 automated tests (npm test)
 ├── scripts/resend-today.mjs   TEST ONLY: re-posts all of today's activity

@@ -91,7 +91,6 @@ function envFile(overrides: Record<string, string | null> = {}) {
     NODE_ENV: "development",
     TIME_TRACKER_API_URL: `${base}/tt`,
     GOOGLE_CHAT_TEAM_ACTIVITY_WEBHOOK_URL: `${base}/chat`,
-    GOOD_MORNING_IMAGE_URL: `${base}/img.png`,
     LLM_BASE_URL: '""',
     LLM_MODEL: '""',
     LLM_API_KEY: '""',
@@ -192,20 +191,18 @@ describe("real backend startup", () => {
   it("4. feature settings missing → backend starts, each missing setting is named", async () => {
     const port = await startBackend({
       GOOGLE_CHAT_TEAM_ACTIVITY_WEBHOOK_URL: null,
-      GOOD_MORNING_IMAGE_URL: '""',
     });
     expect((await fetch(`http://127.0.0.1:${port}/health`)).status).toBe(200);
     expect(logs).toContain("the backend is starting, but some features will not work");
     expect(logs).toContain("GOOGLE_CHAT_TEAM_ACTIVITY_WEBHOOK_URL is missing — Team Activity and Good Morning messages to Google Chat will not work.");
-    expect(logs).toContain("GOOD_MORNING_IMAGE_URL is missing");
+    expect(logs).not.toContain("GOOD_MORNING_IMAGE_URL"); // no picture setting any more
   }, 60_000);
 
   it("2. GOOD_MORNING_ENABLED=false → Good Morning off, API and Team Activity still run", async () => {
-    const port = await startBackend({ GOOD_MORNING_ENABLED: "false", GOOD_MORNING_IMAGE_URL: null });
+    const port = await startBackend({ GOOD_MORNING_ENABLED: "false" });
     expect((await fetch(`http://127.0.0.1:${port}/health`)).status).toBe(200);
     expect(logs).toContain("Good Morning is DISABLED on this instance");
     expect(logs).not.toContain("Good Morning watcher started.");
-    expect(logs).not.toContain("GOOD_MORNING_IMAGE_URL is missing"); // not needed when off
     await waitFor(() => ttHits >= 1, "Team Activity polling");
   }, 60_000);
 

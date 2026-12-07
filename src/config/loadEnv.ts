@@ -4,7 +4,7 @@ import dotenv from "dotenv";
 // name that already exists on the machine (Windows environment variable).
 //
 // `dotenv/config` never replaces an existing machine setting, so a
-// leftover GOOD_MORNING_IMAGE_URL (or webhook, etc.) set on the server
+// leftover webhook (or any other setting) set on the server
 // silently beat the .env file, and edits to .env seemed to do nothing.
 //
 // Names (never values) of any replaced settings are logged.

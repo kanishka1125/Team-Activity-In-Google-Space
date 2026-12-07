@@ -66,7 +66,6 @@ afterAll(async () => {
 describe("Google Chat request time limit", () => {
   afterEach(() => {
     delete process.env.GOOGLE_CHAT_TEAM_ACTIVITY_WEBHOOK_URL;
-    delete process.env.GOOD_MORNING_IMAGE_URL;
   });
 
   it("a stuck webhook gives up with a clear error instead of hanging", async () => {
@@ -78,49 +77,20 @@ describe("Google Chat request time limit", () => {
     expect(Date.now() - started).toBeLessThan(2_000);
   });
 
-  it("the Good Morning card is limited too", async () => {
+  it("the Good Morning message is limited too", async () => {
     process.env.GOOGLE_CHAT_TEAM_ACTIVITY_WEBHOOK_URL = `${base}/hang`;
-    process.env.GOOD_MORNING_IMAGE_URL = `${base}/img.png`;
     await expect(new GoogleChatService(300).sendGoodMorningMessage("hi")).rejects.toThrow("did not respond");
   });
 
-  it("successful sends: team activity is plain text, Good Morning card has a clickable image and a Download button", async () => {
+  it("successful sends: team activity and Good Morning are both plain text (no picture)", async () => {
     process.env.GOOGLE_CHAT_TEAM_ACTIVITY_WEBHOOK_URL = `${base}/ok`;
-    process.env.GOOD_MORNING_IMAGE_URL = `${base}/img.png`;
     const chat = new GoogleChatService();
 
     await chat.sendTeamActivityMessage("🟢 Asha switched to X from Y at 10:45 AM");
     expect(JSON.parse(lastBody)).toEqual({ text: "🟢 Asha switched to X from Y at 10:45 AM" });
 
     await chat.sendGoodMorningMessage("Good Morning Team☀️\n\nquote");
-    expect(JSON.parse(lastBody)).toEqual({
-      text: "Good Morning Team☀️\n\nquote",
-      cardsV2: [
-        {
-          cardId: "good-morning",
-          card: {
-            sections: [
-              {
-                widgets: [
-                  {
-                    image: {
-                      imageUrl: `${base}/img.png`,
-                      altText: "Good Morning Team",
-                      onClick: { openLink: { url: `${base}/img.png` } },
-                    },
-                  },
-                  {
-                    buttonList: {
-                      buttons: [{ text: "Download image", onClick: { openLink: { url: `${base}/img.png` } } }],
-                    },
-                  },
-                ],
-              },
-            ],
-          },
-        },
-      ],
-    });
+    expect(JSON.parse(lastBody)).toEqual({ text: "Good Morning Team☀️\n\nquote" });
   });
 
   it("a 429 still produces the error text the retry logic looks for", async () => {

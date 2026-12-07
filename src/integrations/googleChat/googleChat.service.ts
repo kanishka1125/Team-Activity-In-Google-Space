@@ -1,8 +1,3 @@
-import {
-  goodMorningImages,
-  type GoodMorningImagePicker,
-} from "../../services/goodMorningImages.service.js";
-
 // How long to wait for Google Chat to answer. Without a limit a stuck
 // connection would keep the Team Activity / Good Morning check running
 // forever and nothing else could be sent until a restart. A timeout is
@@ -12,9 +7,6 @@ export const GOOGLE_CHAT_TIMEOUT_MS = 15_000;
 export class GoogleChatService {
   constructor(
     private readonly timeoutMs: number = GOOGLE_CHAT_TIMEOUT_MS,
-    // Picks today's Good Morning picture (the rotation list, or
-    // GOOD_MORNING_IMAGE_URL when there is no list).
-    private readonly images: GoodMorningImagePicker = goodMorningImages,
   ) {}
 
   async sendTeamActivityMessage(
@@ -44,56 +36,8 @@ export class GoogleChatService {
       );
     }
 
-    // Throws "GOOD_MORNING_IMAGE_URL is not configured" when there is
-    // neither a picture list nor the single picture setting. Picking does
-    // not use the picture up; that happens only after a successful send.
-    const choice = this.images.pick();
-
-    const imageUrl = choice.url;
-
-    await this.postJson(webhookUrl, {
-      text: message,
-      cardsV2: [
-        {
-          cardId: "good-morning",
-          card: {
-            sections: [
-              {
-                widgets: [
-                  {
-                    // Clicking the picture opens the full-size file.
-                    image: {
-                      imageUrl,
-                      altText: "Good Morning Team",
-                      onClick: {
-                        openLink: { url: imageUrl },
-                      },
-                    },
-                  },
-                  {
-                    // Chat cannot force a download, so the button
-                    // opens the image where it can be saved.
-                    buttonList: {
-                      buttons: [
-                        {
-                          text: "Download image",
-                          onClick: {
-                            openLink: { url: imageUrl },
-                          },
-                        },
-                      ],
-                    },
-                  },
-                ],
-              },
-            ],
-          },
-        },
-      ],
-    });
-
-    // Google Chat accepted it: this picture is now used up.
-    this.images.markSent(choice);
+    // Plain text only: greeting + today's quote, no picture.
+    await this.sendMessage(webhookUrl, message);
   }
 
   // Missing Timesheet report. Unlike the two methods above this never reads
