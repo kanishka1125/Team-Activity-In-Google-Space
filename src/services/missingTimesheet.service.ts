@@ -16,13 +16,15 @@ import {
 // ---------------------------------------------------------------
 // Missing Timesheet: who has not logged in the Time Tracker today.
 //
-// The Time Tracker is the source of who logged. The only other thing read is
-// Keka LEAVE (read-only), so people on leave are never listed.
+// The Time Tracker is the source of who logged. Keka (read-only) gives
+// LEAVE, so people on leave are never listed, and who has LEFT the company
+// (Relieved), so they are dropped automatically the moment HR marks them.
 //
 //   people     = everyone with a WORK row in the Time Tracker in the last
 //                30 days before today (leave rows alone do not count), minus
-//                the approved always-excluded emails (the .env setting, and
-//                the fingerprints kept in missingTimesheetConfig.ts)
+//                anyone Relieved in Keka, minus the approved always-excluded
+//                emails (the .env setting, and the fingerprints kept in
+//                missingTimesheetConfig.ts)
 //   has logged = any Time Tracker row dated today for that email: a started
 //                timer, a finished entry, or a leave row (leave is a
 //                reason to have no timesheet, so it is not "missing")
@@ -60,8 +62,16 @@ export interface MissingTimesheetResult {
     people: number;
     onLeaveToday: number;
     excluded: number;
+    // Left out because they are Relieved (left the company) in Keka.
+    leftCompany: number;
     missing: number;
   };
+}
+
+// People who have left the company, from Keka.
+export interface LeftCompany {
+  emails: Iterable<string>;
+  names: Iterable<string>;
 }
 
 // Thrown when the Time Tracker data cannot be used. The message is safe to
@@ -69,6 +79,38 @@ export interface MissingTimesheetResult {
 export class MissingTimesheetDataError extends Error {}
 
 const normEmail = (value: unknown) => String(value ?? "").trim().toLowerCase();
+
+const normName = (value: unknown) =>
+  String(value ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+
+// Relieved people in Keka → who to leave out. Someone who is ALSO Working
+// in Keka (re-joined, or a duplicate record) is never treated as left, by
+// email or by name, so a current employee is never hidden.
+export function leftCompanyFromKeka(
+  relieved: KekaEmployee[],
+  working: KekaEmployee[],
+): { emails: Set<string>; names: Set<string> } {
+  const workingEmails = new Set(working.map((e) => normEmail(e.email)));
+  const workingNames = new Set(working.map((e) => normName(e.name)));
+
+  const emails = new Set<string>();
+  const names = new Set<string>();
+
+  for (const person of relieved) {
+    const email = normEmail(person.email);
+    const name = normName(person.name);
+
+    if (email && !workingEmails.has(email)) {
+      emails.add(email);
+    }
+
+    if (name && !workingNames.has(name)) {
+      names.add(name);
+    }
+  }
+
+  return { emails, names };
+}
 
 // Time Tracker date "DD-MM-YYYY" → "YYYY-MM-DD", or null when unreadable.
 export function trackerDateKey(value: unknown): string | null {
@@ -113,7 +155,18 @@ export function findMissingTimesheets(input: {
   // Emails on leave today according to Keka (approved or pending). They are
   // never listed, even when the Time Tracker has no leave row for them.
   leaveEmails?: Iterable<string>;
+  // People who have LEFT the company (Relieved in Keka). Never listed and
+  // not counted. Matched by email, or by name when the Time Tracker email
+  // differs from Keka's (see leftCompanyFromKeka).
+  leftCompany?: LeftCompany;
 }): MissingTimesheetResult {
+  const leftEmails = new Set(
+    [...(input.leftCompany?.emails ?? [])].map((email) => normEmail(email)),
+  );
+  const leftNames = new Set(
+    [...(input.leftCompany?.names ?? [])].map((name) => normName(name)),
+  );
+
   const excluded = new Set(
     [...(input.excludedEmails ?? [])].map((email) => normEmail(email)),
   );
@@ -184,9 +237,18 @@ export function findMissingTimesheets(input: {
   }
 
   let excludedCount = 0;
+  let leftCount = 0;
   const missing: MissingPerson[] = [];
 
   for (const email of workedRecently) {
+    if (
+      leftEmails.has(email) ||
+      leftNames.has(normName(names.get(email)?.name))
+    ) {
+      leftCount++;
+      continue;
+    }
+
     if (isExcluded(email)) {
       excludedCount++;
       continue;
@@ -209,9 +271,10 @@ export function findMissingTimesheets(input: {
       rows: input.rows.length,
       ignoredRows: ignored,
       rowsToday,
-      people: workedRecently.size - excludedCount,
+      people: workedRecently.size - excludedCount - leftCount,
       onLeaveToday: onLeaveToday.size,
       excluded: excludedCount,
+      leftCompany: leftCount,
       missing: missing.length,
     },
   };
@@ -355,13 +418,17 @@ export interface LeaveSource {
   // Keka cannot be read completely.
   // `half`: 0 = first half of the day, 1 = second half.
   getLeaveEmails(date: string, half: number): Promise<Set<string>>;
+  // People marked Relieved (left the company) in Keka. THROWS when Keka
+  // cannot be read completely. Optional so other sources need not have it.
+  getLeftCompany?(): Promise<LeftCompany>;
 }
 
 export function createKekaLeaveSource(client: {
   getActiveEmployees(): Promise<KekaEmployee[]>;
+  getRelievedEmployees?(): Promise<KekaEmployee[]>;
   getLeaveRequests(from: string, to: string): Promise<KekaLeaveRequest[]>;
 }): LeaveSource {
-  return {
+  const source: LeaveSource = {
     async getLeaveEmails(date, half) {
       const [employees, requests] = await Promise.all([
         client.getActiveEmployees(),
@@ -371,6 +438,21 @@ export function createKekaLeaveSource(client: {
       return leaveEmailsForHalf(date, half, requests, employees);
     },
   };
+
+  const getRelieved = client.getRelievedEmployees?.bind(client);
+
+  if (getRelieved) {
+    source.getLeftCompany = async () => {
+      const [relieved, working] = await Promise.all([
+        getRelieved(),
+        client.getActiveEmployees(),
+      ]);
+
+      return leftCompanyFromKeka(relieved, working);
+    };
+  }
+
+  return source;
 }
 
 export interface MissingTimesheetReport {
@@ -414,11 +496,18 @@ export class MissingTimesheetReporter {
       ? await this.leaveSource.getLeaveEmails(today, currentHalf(retrievedAt))
       : undefined;
 
+    // People who left the company (Relieved in Keka) are dropped
+    // automatically. Keka unreadable → THROWS, same rule as leave.
+    const leftCompany = this.leaveSource?.getLeftCompany
+      ? await this.leaveSource.getLeftCompany()
+      : undefined;
+
     const result = findMissingTimesheets({
       rows,
       today,
       excludedEmails: this.excludedEmails,
       leaveEmails,
+      leftCompany,
     });
 
     const names = result.missing.map((person) => person.name);

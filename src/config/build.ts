@@ -1,6 +1,6 @@
 // Shown on /health and in the start-up log, so anyone can see which
 // version is running and when it started — without server access.
 // Change this whenever a new version is deployed.
-export const BUILD_ID = "2026-12-07.1";
+export const BUILD_ID = "2026-12-09.1";
 
 export const STARTED_AT = new Date().toISOString();

@@ -20,12 +20,15 @@ import {
   readMissingTimesheetConfig,
 } from "../src/config/missingTimesheetConfig.js";
 import { leaveEmailsForHalf } from "../src/services/kekaLeave.service.js";
+import { KekaClient } from "../src/integrations/keka/keka.client.js";
 import { GoogleChatService } from "../src/integrations/googleChat/googleChat.service.js";
 import type { RawTimeTrackerEntry } from "../src/integrations/timeTracker/timeTracker.types.js";
 import {
   MissingTimesheetDataError,
   MissingTimesheetReporter,
   buildMissingTimesheetMessage,
+  createKekaLeaveSource,
+  leftCompanyFromKeka,
   currentTimeLabel,
   findMissingTimesheets,
   currentHalf,
@@ -1028,6 +1031,103 @@ describe("Keka leave", () => {
     );
 
     await expect(reporter.buildReport()).rejects.toThrow("Keka down");
+  });
+});
+
+describe("people who left the company (Relieved in Keka) are dropped automatically", () => {
+  const rows = [
+    row("Mia", "mia@x.com", "2026-10-13"),
+    row("Gone Person", "gone@x.com", "2026-10-13"),
+    row("Old Name", "tracker-only@x.com", "2026-10-13"),
+    row("Z", "z@x.com", TODAY),
+  ];
+  const emp = (name: string, email: string) => ({ id: email, name, email });
+
+  it("a Relieved person is not listed and not counted, matched by email or by name", () => {
+    const r = findMissingTimesheets({
+      rows,
+      today: TODAY,
+      excludedFingerprints: [],
+      leftCompany: { emails: ["GONE@x.com"], names: ["old   name"] },
+    });
+
+    expect(missingNames(r)).toEqual(["Mia"]);
+    expect(r.counts.leftCompany).toBe(2);
+    expect(r.counts.people).toBe(1);
+  });
+
+  it("someone Relieved but ALSO Working in Keka (re-joined) is never treated as left", () => {
+    const left = leftCompanyFromKeka(
+      [emp("Gone Person", "gone@x.com"), emp("Back Again", "back@x.com"), emp("Same Name", "old@x.com")],
+      [emp("Back Again", "back@x.com"), emp("Same Name", "new@x.com")],
+    );
+
+    expect([...left.emails].sort()).toEqual(["gone@x.com", "old@x.com"]);
+    expect([...left.names]).toEqual(["gone person"]);
+  });
+
+  it("the report uses Keka's Relieved list with no manual step", async () => {
+    const source = createKekaLeaveSource({
+      getActiveEmployees: async () => [emp("Mia", "mia@x.com"), emp("Z", "z@x.com")],
+      getRelievedEmployees: async () => [emp("Gone Person", "gone@x.com")],
+      getLeaveRequests: async () => [],
+    });
+
+    const reporter = new MissingTimesheetReporter(
+      { getData: async () => rows.filter((r) => r.email !== "tracker-only@x.com") },
+      () => ist(TODAY, 12, 0, 7),
+      [],
+      source,
+    );
+
+    const report = await reporter.buildReport({ timeLabel: "12:00 PM" });
+
+    expect(report.names).toEqual(["Mia"]);
+    expect(report.result.counts.leftCompany).toBe(1);
+  });
+
+  it("if Keka's Relieved list cannot be read, nothing is built (no guessed list)", async () => {
+    const source = createKekaLeaveSource({
+      getActiveEmployees: async () => [emp("Mia", "mia@x.com")],
+      getRelievedEmployees: async () => {
+        throw new Error("Keka down");
+      },
+      getLeaveRequests: async () => [],
+    });
+
+    const reporter = new MissingTimesheetReporter({ getData: async () => rows }, () => ist(TODAY, 12, 0, 7), [], source);
+
+    await expect(reporter.buildReport()).rejects.toThrow("Keka down");
+  });
+
+  it("the Keka client asks for employmentStatus=Relieved, accepts an empty list and rejects a Working record", async () => {
+    const urls: string[] = [];
+    let data: unknown[] = [];
+    const fetchFn = (async (url: string) => {
+      urls.push(String(url));
+
+      const body = String(url).includes("/connect/token")
+        ? { access_token: "t", expires_in: 3600 }
+        : { succeeded: true, data, totalPages: 1, totalRecords: data.length };
+
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const client = new KekaClient({
+      env: { KEKA_BASE_URL: "https://keka.test", KEKA_CLIENT_ID: "a", KEKA_CLIENT_SECRET: "b", KEKA_API_KEY: "c" },
+      fetchFn,
+      sleep: async () => {},
+    });
+
+    data = [{ id: "1", email: "Gone@x.com", displayName: "Gone Person", employmentStatus: 1 }];
+    expect(await client.getRelievedEmployees()).toEqual([{ id: "1", name: "Gone Person", email: "gone@x.com" }]);
+    expect(urls.some((u) => u.includes("employmentStatus=Relieved"))).toBe(true);
+
+    data = [];
+    expect(await client.getRelievedEmployees()).toEqual([]);
+
+    data = [{ id: "2", email: "still@x.com", employmentStatus: 0 }];
+    await expect(client.getRelievedEmployees()).rejects.toThrow("not in Relieved status");
   });
 });
 

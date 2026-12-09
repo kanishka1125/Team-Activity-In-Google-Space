@@ -29,6 +29,7 @@ const MAX_ATTEMPTS = 3;
 const TOKEN_SAFETY_MS = 60_000;
 
 const EMPLOYMENT_STATUS_WORKING = 0;
+const EMPLOYMENT_STATUS_RELIEVED = 1;
 
 export interface KekaEmployee {
   id: string;
@@ -106,6 +107,19 @@ export class KekaClient {
 
   // All current (Working) employees, or an error.
   async getActiveEmployees(): Promise<KekaEmployee[]> {
+    return this.listEmployees("Working", EMPLOYMENT_STATUS_WORKING);
+  }
+
+  // Everyone marked Relieved (left the company) in Keka, or an error.
+  // May be empty. Used to drop people who have left from the reports.
+  async getRelievedEmployees(): Promise<KekaEmployee[]> {
+    return this.listEmployees("Relieved", EMPLOYMENT_STATUS_RELIEVED);
+  }
+
+  private async listEmployees(
+    statusName: "Working" | "Relieved",
+    statusCode: number,
+  ): Promise<KekaEmployee[]> {
     const employees: KekaEmployee[] = [];
     const seen = new Set<string>();
     let skippedNoEmail = 0;
@@ -116,7 +130,7 @@ export class KekaClient {
 
     do {
       const body = await this.getJson(
-        `/api/v1/hris/employees?employmentStatus=Working&pageNumber=${page}&pageSize=${PAGE_SIZE}`,
+        `/api/v1/hris/employees?employmentStatus=${statusName}&pageNumber=${page}&pageSize=${PAGE_SIZE}`,
       );
 
       if (
@@ -163,11 +177,11 @@ export class KekaClient {
 
         const record = raw as Record<string, unknown>;
 
-        // The filter should already return only Working people; check
-        // anyway so a changed API can never list a relieved employee.
-        if (record.employmentStatus !== EMPLOYMENT_STATUS_WORKING) {
+        // The filter should already return only this status; check anyway
+        // so a changed API can never mix Working and Relieved people.
+        if (record.employmentStatus !== statusCode) {
           throw new Error(
-            "Keka returned an employee that is not in Working status; the response cannot be trusted.",
+            `Keka returned an employee that is not in ${statusName} status; the response cannot be trusted.`,
           );
         }
 
@@ -208,13 +222,14 @@ export class KekaClient {
       );
     }
 
-    if (skippedNoEmail > 0) {
+    if (skippedNoEmail > 0 && statusCode === EMPLOYMENT_STATUS_WORKING) {
       console.warn(
         `Keka: ${skippedNoEmail} working employee(s) have no usable email and cannot be evaluated.`,
       );
     }
 
-    if (employees.length === 0) {
+    // Nobody working is impossible; nobody relieved is possible.
+    if (employees.length === 0 && statusCode === EMPLOYMENT_STATUS_WORKING) {
       throw new Error("Keka returned no working employees.");
     }
 
